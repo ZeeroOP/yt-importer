@@ -57,6 +57,9 @@ try {
     download(`${NIGHTLY}/download/${version}/${YTDLP}`, sum, join(temp, "yt.zip")),
     mac ? macPrograms() : linux ? linuxPrograms() : windowsPrograms(),
   ]);
+  // Not at the same time: it takes minutes and blocks this script, and a
+  // download that waits longer than five minutes fails.
+  if (mac || linux) await builtFfmpeg();
   unzip(join(temp, "yt.zip"), join(out, "yt-dlp"));
   // See ARCHIVE in src-tauri/src/tools.rs.
   if (linux) await cp(join(temp, "yt.zip"), join(out, "yt-dlp.zip"));
@@ -102,15 +105,12 @@ async function macPrograms() {
   await chmod(qjs, 0o755);
   // Free signing without an identity. Apple chips run nothing without it.
   execFileSync("codesign", ["--force", "--sign", "-", qjs], { stdio: "inherit" });
-
-  await builtFfmpeg();
 }
 
 async function linuxPrograms() {
   const { url, sha256 } = pinned["quickjs-linux"];
   await download(url, sha256, join(out, "qjs"));
   await chmod(join(out, "qjs"), 0o755);
-  await builtFfmpeg();
 }
 
 /** Slow, so the result is kept (and cached by the release workflow). */

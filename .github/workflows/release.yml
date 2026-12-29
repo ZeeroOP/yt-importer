@@ -75,7 +75,12 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
       - run: npm ci
-      - run: npm run tools
+      - name: npm run tools
+        run: |
+          npm run tools 2>&1 | tee tools.log || {
+            echo "::error title=npm run tools::$(tail -n 40 tools.log | tail -c 3000 | tr '\n' ' ')"
+            exit 1
+          }
       - run: echo "{\"version\":\"$VERSION\"}" > version.json && mkdir out
 
       - name: Build for Windows
