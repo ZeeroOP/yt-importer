@@ -224,7 +224,7 @@ mod tests {
     fn reads_checksums() {
         let hash = "6BE9726be47e6321408b630576fb0a9ff94d9b964663c72ad3054002aa318665";
         let sums = format!("aa  yt-dlp\n{hash}  yt-dlp_win.zip\n");
-        assert_eq!(checksum(&sums, ASSET), Some(hash.to_ascii_lowercase()));
+        assert_eq!(checksum(&sums, "yt-dlp_win.zip"), Some(hash.to_ascii_lowercase()));
         assert_eq!(checksum(&sums, "yt-dlp_win_x86.zip"), None);
     }
 

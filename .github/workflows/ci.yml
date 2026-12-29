@@ -35,5 +35,11 @@ jobs:
       - run: mkdir -p src-tauri/tools && echo x > src-tauri/tools/x
       - run: cargo clippy --all-targets --locked -- -D warnings
         working-directory: src-tauri
-      - run: cargo test --locked
+      # --include-ignored: also installs the newest yt-dlp like the app does.
+      - name: cargo test
         working-directory: src-tauri
+        run: |
+          cargo test --locked -- --include-ignored 2>&1 | tee test.log || {
+            echo "::error title=cargo test::$(grep -E 'FAILED|panicked|^error' test.log | head -c 2000 | tr '\n' ' ')"
+            exit 1
+          }
