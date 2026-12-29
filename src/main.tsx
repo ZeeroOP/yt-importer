@@ -2,7 +2,7 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
 import { ChevronDown, Loader2 } from "lucide-react";
-import { type Found, type Progress, type Snapshot, type Start, type UpdateStatus, api, bytes, message } from "./lib";
+import { type Found, type Progress, type Snapshot, type Start, type UpdateStatus, api, bytes, message, videos } from "./lib";
 import { Connect } from "./connect";
 import { HoldNotice, List } from "./list";
 import { Picker } from "./picker";
@@ -16,6 +16,8 @@ function App() {
   const [update, setUpdate] = useState<UpdateStatus>({ kind: "none" });
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [found, setFound] = useState<Found | null>(null);
+  // Kept while the list of videos is open, so Back leads to the same links.
+  const [draft, setDraft] = useState("");
   const [closing, setClosing] = useState(false);
 
   useEffect(() => {
@@ -79,7 +81,7 @@ function App() {
               onBack={() => setFound(null)}
               onPlans={() => void api.openSite("plans")}
               onPlaylists={() => void api.lookUp("", found.playlists).then(setFound)}
-              onImport={(videos, quality) => { void api.add(videos, quality); setFound(null); }}
+              onImport={(picked, quality) => { void api.add(picked, quality); setFound(null); setDraft(""); }}
             />
           ) : (
             <main className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6">
@@ -87,7 +89,7 @@ function App() {
                 <Notice tone="info" action={<Button look="primary" onClick={() => void api.installUpdate()}>Restart now</Button>}>A new version is ready. Your imports continue after the restart.</Notice>
               )}
               {state.hold && <HoldNotice hold={state.hold} />}
-              <Paste onFound={setFound} compact={state.items.length > 0} />
+              <Paste text={draft} setText={setDraft} onFound={setFound} compact={state.items.length > 0} />
               {state.items.length > 0 && <List state={state} progress={progress} />}
             </main>
           )}
@@ -106,11 +108,19 @@ function App() {
   );
 }
 
-function Paste({ onFound, compact }: { onFound: (found: Found) => void; compact: boolean }) {
-  const [text, setText] = useState("");
+function Paste({ text, setText, onFound, compact }: { text: string; setText: (text: string) => void; onFound: (found: Found) => void; compact: boolean }) {
+  const [count, setCount] = useState({ videos: 0, lists: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const search = useRef(0);
+
+  useEffect(() => {
+    let current = true;
+    void api.countLinks(text).then((c) => current && setCount(c));
+    return () => {
+      current = false;
+    };
+  }, [text]);
 
   const look = useCallback(async (value: string) => {
     if (!value.trim()) return;
@@ -128,6 +138,14 @@ function Paste({ onFound, compact }: { onFound: (found: Found) => void; compact:
     setBusy(false);
   }, [onFound]);
 
+  /** Video links collect in the box. A playlist or channel opens right away. */
+  const pasted = async (value: string) => {
+    const { videos, lists } = await api.countLinks(value);
+    // Text without anything to import gets its explanation right away.
+    if (lists || !videos) void look(value);
+  };
+
+  const lines = text.split("\n").length;
   return (
     <section aria-label="Add videos" className="space-y-3">
       <h1 className={compact ? "text-lg font-semibold" : "text-2xl font-semibold"}>{compact ? "Add more videos" : "What do you want to import?"}</h1>
@@ -135,20 +153,22 @@ function Paste({ onFound, compact }: { onFound: (found: Found) => void; compact:
         <textarea
           autoFocus
           aria-label="YouTube links"
-          rows={compact ? 2 : 6}
+          rows={Math.max(compact ? 2 : 6, Math.min(lines, 10))}
           value={text}
           readOnly={busy}
           spellCheck={false}
           placeholder={compact ? "Paste more YouTube links here" : "Paste your YouTube links here\n\nA playlist, a channel, or as many videos as you like"}
           onChange={(e) => {
-            setText(e.target.value);
-            setError("");
-            // Pasting or dropping is enough, no button needed.
+            const { value } = e.target;
             const kind = (e.nativeEvent as InputEvent).inputType;
-            if (kind === "insertFromPaste" || kind === "insertFromDrop") void look(e.target.value);
+            const paste = kind === "insertFromPaste" || kind === "insertFromDrop";
+            // The next link goes on a line of its own.
+            setText(paste && value.trim() && !value.endsWith("\n") ? `${value}\n` : value);
+            setError("");
+            if (paste) void pasted(value);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
               void look(text);
             }
@@ -164,7 +184,14 @@ function Paste({ onFound, compact }: { onFound: (found: Found) => void; compact:
             <span role="status">Looking for your videos…</span>
             <Button look="ghost" onClick={() => { search.current++; setBusy(false); }}>Cancel</Button>
           </>
-        ) : <Button look="primary" disabled={!text.trim()} onClick={() => void look(text)}>Find videos</Button>}
+        ) : (
+          <>
+            <Button look="primary" disabled={!text.trim()} onClick={() => void look(text)}>
+              {count.videos && !count.lists ? `Continue with ${videos(count.videos)}` : "Find videos"}
+            </Button>
+            {count.videos > 0 && !count.lists && <span className="text-sm text-muted">You can paste more links first.</span>}
+          </>
+        )}
       </div>
     </section>
   );

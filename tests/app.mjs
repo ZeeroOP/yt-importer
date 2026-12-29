@@ -60,8 +60,13 @@ const paste = async (text) => {
   await page.getByLabel("YouTube links").fill("");
   await page.getByLabel("YouTube links").focus();
   await page.evaluate((t) => document.execCommand("insertText", false, t), text);
-  await page.getByRole("button", { name: "Find videos" }).click();
+  await page.getByRole("button", { name: /^(Find videos|Continue with)/ }).click();
 };
+/** Ctrl+V, without touching the real clipboard. */
+const ctrlV = (text) => page.getByLabel("YouTube links").evaluate((box, t) => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, box.value + t);
+  box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+}, text);
 const step = (name) => console.log(`${((performance.now() - began) / 1000).toFixed(0)}s`, name);
 const began = performance.now();
 
@@ -106,7 +111,35 @@ try {
   await page.getByText("Twitch and Kick links work directly").waitFor();
   step("bad links explained");
 
-  await paste("https://www.youtube.com/playlist?list=PL6B3937A5D230E335");
+  // Right behind the bad link that is still in the box.
+  await ctrlV("https://youtu.be/jNQXAC9IVRw");
+  await page.getByRole("button", { name: "Continue with 1 video" }).waitFor();
+  await page.getByLabel("YouTube links").fill("");
+
+  // Video links collect in the box, a playlist or channel opens by itself.
+  await ctrlV("https://youtu.be/jNQXAC9IVRw");
+  await page.getByRole("button", { name: "Continue with 1 video" }).waitFor();
+  await ctrlV("https://youtu.be/aqz-KE-bpKQ");
+  await page.getByRole("button", { name: "Continue with 2 videos" }).waitFor();
+  assert.equal(await page.getByLabel("YouTube links").inputValue(), "https://youtu.be/jNQXAC9IVRw\nhttps://youtu.be/aqz-KE-bpKQ\n");
+  await shot("2b-links");
+  await page.getByRole("button", { name: "Continue with 2 videos" }).click();
+  await page.getByText("2 videos found").waitFor();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Continue with 2 videos" }).waitFor();
+  await page.getByLabel("YouTube links").fill("");
+  await ctrlV("https://www.youtube.com/@jawed");
+  await page.getByText("aren’t shown on a channel").waitFor();
+  await page.getByRole("button", { name: "How to import them" }).click();
+  await page.getByRole("heading", { name: "Import unlisted videos" }).waitFor();
+  await page.waitForTimeout(500);
+  await shot("2c-unlisted");
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByLabel("YouTube links").fill("");
+  step("links collect, channel opens");
+
+  await ctrlV("https://www.youtube.com/playlist?list=PL6B3937A5D230E335");
   await page.getByRole("heading", { name: /Blender Open Movies/ }).waitFor();
   const rows = page.locator("main, section").getByRole("listitem");
   assert.ok((await rows.count()) > 10);
@@ -156,6 +189,7 @@ try {
   await alive();
   for (let i = 0; i < 20 && existsSync(work); i++) await page.waitForTimeout(500);
   assert.ok(!existsSync(work), "the unfinished file is deleted");
+  assert.deepEqual([...uploads.values()].map((u) => `${u.title} ${u.data.length}/${u.size}`), [], "no upload is left open");
   assert.equal(finished.length, 1);
   step("removed and cancelled");
 
@@ -228,7 +262,7 @@ try {
   } else {
     console.error(e);
     process.exitCode = 1;
-    await shot("failed").catch(() => {});
+    await shot("failed")?.catch(() => {});
     console.error(await page?.locator("body").innerText().catch(() => ""));
   }
 } finally {

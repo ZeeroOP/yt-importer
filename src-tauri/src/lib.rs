@@ -129,6 +129,8 @@ struct Found {
     listing: Listing,
     /// Videos imported from this computer before.
     imported: Vec<String>,
+    /// A channel only shows its public videos.
+    channel: bool,
 }
 
 #[tauri::command]
@@ -143,8 +145,14 @@ async fn look_up(state: Shared<'_>, text: String, playlists: Vec<String>) -> Res
         result = ytdlp.look_up(&links).await;
     }
     let listing = result.map_err(|e| e.message)?;
+    let channel = links.iter().any(|l| matches!(l, links::Link::Channel { .. }));
     let imported = listing.videos.iter().map(|v| v.id.clone()).filter(|id| state.queue.imported_before(id)).collect();
-    Ok(Found { listing, imported })
+    Ok(Found { listing, imported, channel })
+}
+
+#[tauri::command]
+fn count_links(text: String) -> links::Count {
+    links::count(&text)
 }
 
 #[tauri::command]
@@ -182,6 +190,12 @@ fn clear_finished(state: Shared) {
 fn open_site(app: AppHandle, state: Shared, path: String) -> Result<(), String> {
     let path = path.trim_start_matches('/');
     open_url(&app, &format!("{}/{path}", state.site))
+}
+
+/// Where channel owners find their unlisted videos.
+#[tauri::command]
+fn open_studio(app: AppHandle) -> Result<(), String> {
+    open_url(&app, "https://studio.youtube.com")
 }
 
 fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
@@ -266,8 +280,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
-            start, state, connect, cancel_connect, connect_with_key, disconnect, look_up, add, pause, resume, retry, remove, clear_finished,
-            open_site, install_update, hide, quit
+            start, state, connect, cancel_connect, connect_with_key, disconnect, look_up, count_links, add, pause, resume, retry, remove, clear_finished,
+            open_site, open_studio, install_update, hide, quit
         ])
         .setup(|app| {
             let site = setting("ALWAYSON_SITE", SITE);

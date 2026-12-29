@@ -58,6 +58,8 @@ export interface Found {
   problems: { link: string; message: string }[];
   playlists: string[];
   imported: string[];
+  /** A channel only shows its public videos. */
+  channel: boolean;
 }
 
 export interface Progress {
@@ -76,6 +78,8 @@ export const api = {
   disconnect: () => invoke("disconnect"),
   lookUp: (text: string, playlists: string[] = []) => invoke<Found>("look_up", { text, playlists }),
   add: (videos: Video[], quality: Quality) => invoke("add", { videos, quality }),
+  countLinks: (text: string) => invoke<{ videos: number; lists: number }>("count_links", { text }),
+  openStudio: () => invoke("open_studio"),
   pause: () => invoke("pause"),
   resume: () => invoke("resume"),
   retry: (id?: string) => invoke("retry", { id }),

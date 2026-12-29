@@ -20,13 +20,47 @@ pub enum Link {
 pub fn parse(text: &str) -> Vec<Link> {
     let mut found = Vec::new();
     for word in text.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '<' | '>' | '"' | '\'' | '(' | ')' | '[' | ']' | '|')) {
-        if let Some(link) = parse_one(word)
-            && !found.contains(&link)
-        {
-            found.push(link);
+        for link in unglue(word).into_iter().filter_map(parse_one) {
+            if !found.contains(&link) {
+                found.push(link);
+            }
         }
     }
     found
+}
+
+/// Links pasted right after each other, without a space in between.
+fn unglue(word: &str) -> Vec<&str> {
+    let mut starts: Vec<usize> = ["http://", "https://"].iter().flat_map(|s| word.match_indices(s)).map(|(i, _)| i).filter(|i| *i > 0).collect();
+    starts.sort_unstable();
+    let mut parts = Vec::new();
+    let mut from = 0;
+    for start in starts {
+        parts.push(&word[from..start]);
+        from = start;
+    }
+    parts.push(&word[from..]);
+    parts
+}
+
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Count {
+    videos: usize,
+    /// Playlists and channels.
+    lists: usize,
+}
+
+/// What the text box holds, without looking anything up.
+pub fn count(text: &str) -> Count {
+    let mut count = Count::default();
+    for link in parse(text) {
+        match link {
+            Link::Video { .. } => count.videos += 1,
+            Link::Playlist { .. } | Link::Channel { .. } => count.lists += 1,
+            Link::Other { .. } => {}
+        }
+    }
+    count
 }
 
 fn parse_one(word: &str) -> Option<Link> {
@@ -95,6 +129,24 @@ fn importable_list(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separates_glued_links() {
+        let video = |id: &str| Link::Video { id: id.into(), list: None };
+        assert_eq!(
+            parse("https://www.twitch.tv/videos/1https://youtu.be/dQw4w9WgXcQhttp://youtu.be/jNQXAC9IVRw"),
+            [Link::Other { text: "https://www.twitch.tv/videos/1".into() }, video("dQw4w9WgXcQ"), video("jNQXAC9IVRw")]
+        );
+        assert_eq!(parse("texthttps://youtu.be/dQw4w9WgXcQ"), [video("dQw4w9WgXcQ")]);
+    }
+
+    #[test]
+    fn counts() {
+        let text = "youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/dQw4w9WgXcQ https://youtube.com/@someone https://twitch.tv/x and text";
+        assert_eq!(count(text), Count { videos: 1, lists: 1 });
+        // A video copied from inside a playlist is still one video.
+        assert_eq!(count("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1"), Count { videos: 1, lists: 0 });
+    }
 
     fn video(id: &str) -> Link {
         Link::Video { id: id.into(), list: None }
