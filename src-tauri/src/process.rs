@@ -1,5 +1,7 @@
 //! Child processes: no console window, and the whole process tree ends with
-//! its owner (yt-dlp starts ffmpeg and QuickJS itself).
+//! its owner (yt-dlp starts ffmpeg and QuickJS itself). If the app crashes,
+//! Windows ends the tree through the job, and on a Mac yt-dlp ends itself
+//! because nobody reads its output anymore.
 
 use std::ffi::OsStr;
 use std::process::Stdio;
@@ -10,6 +12,20 @@ pub struct Tree {
     pub child: Child,
     #[cfg(windows)]
     _job: Option<Job>,
+    #[cfg(unix)]
+    _group: Option<Group>,
+}
+
+/// Every child leads a process group of its own.
+#[cfg(unix)]
+struct Group(i32);
+
+#[cfg(unix)]
+impl Drop for Group {
+    fn drop(&mut self) {
+        // Does nothing when the whole group has already ended.
+        unsafe { libc::killpg(self.0, libc::SIGKILL) };
+    }
 }
 
 pub fn command(program: impl AsRef<OsStr>) -> Command {
@@ -17,6 +33,8 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    #[cfg(unix)]
+    cmd.process_group(0);
     cmd
 }
 
@@ -26,6 +44,8 @@ pub fn spawn(cmd: &mut Command) -> std::io::Result<Tree> {
     #[cfg(windows)]
     let _job = child.raw_handle().and_then(|h| Job::around(h as _));
     Ok(Tree {
+        #[cfg(unix)]
+        _group: child.id().map(|id| Group(id as i32)),
         child,
         #[cfg(windows)]
         _job,

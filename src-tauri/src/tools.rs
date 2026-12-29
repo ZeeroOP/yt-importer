@@ -13,8 +13,10 @@ use tokio::io::AsyncWriteExt;
 use crate::process;
 
 const RELEASES: &str = "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases";
-const ASSET: &str = "yt-dlp_win.zip";
-const EXE: &str = "yt-dlp.exe";
+/// What the yt-dlp download is called, and the program in it. The Mac one runs
+/// on both Apple and Intel chips.
+const ASSET: &str = if cfg!(windows) { "yt-dlp_win.zip" } else { "yt-dlp_macos.zip" };
+const EXE: &str = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp_macos" };
 
 pub struct Tools {
     bundled: PathBuf,
@@ -46,7 +48,7 @@ impl Tools {
     }
 
     pub fn qjs(&self) -> PathBuf {
-        self.bundled.join("qjs.exe")
+        self.bundled.join(if cfg!(windows) { "qjs.exe" } else { "qjs" })
     }
 
     /// Waits for a running update, but not forever.

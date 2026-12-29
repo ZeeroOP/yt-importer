@@ -1,6 +1,6 @@
 # AlwaysOn Importer
 
-Windows app (Tauri 2, Rust, React) that imports YouTube videos into AlwaysOn. Read `README.md` first.
+Windows and Mac app (Tauri 2, Rust, React) that imports YouTube videos into AlwaysOn. Read `README.md` first.
 
 - **Ease of use comes first.** Customers are streamers, not developers. No setting without a good default, no error without the next step, never show yt-dlp's words outside "Details for support".
 - Say "video", never "song" or "track".
@@ -8,4 +8,5 @@ Windows app (Tauri 2, Rust, React) that imports YouTube videos into AlwaysOn. Re
 - `connect.rs` and the frontend's `src/lib/connectApp.ts` must match. So must `api.rs` and the backend's `upload_resumable.go`.
 - Anything that waits must end by itself when the reason is gone, and survive a restart of the app.
 - Quality stops at 1080p60: streams are sent in 1080p60, larger files only cost storage.
+- The Mac app is one file for both chips. Everything in `tools/` must be universal, `tests/mac.mjs` checks it.
 - After changing the queue, downloads or sign-in, run `npm run test:app`.

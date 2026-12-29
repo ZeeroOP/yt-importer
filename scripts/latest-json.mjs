@@ -1,11 +1,18 @@
-// Writes latest.json, which installed apps read to find updates.
+// Writes latest.json, which installed apps read to find updates:
+//   node scripts/latest-json.mjs <version> <notes file> <folder with the release files>
 import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const [version, notes, signature, out] = process.argv.slice(2);
-const url = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/v${version}/AlwaysOn-Importer-Setup.exe`;
-writeFileSync(out, JSON.stringify({
+const [version, notes, dir] = process.argv.slice(2);
+const update = (file) => ({
+  signature: readFileSync(join(dir, `${file}.sig`), "utf8").trim(),
+  url: `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/v${version}/${file}`,
+});
+const windows = update("AlwaysOn-Importer-Setup.exe");
+const mac = update("AlwaysOn-Importer-Mac.app.tar.gz");
+writeFileSync(join(dir, "latest.json"), JSON.stringify({
   version,
   notes: readFileSync(notes, "utf8"),
   pub_date: new Date().toISOString(),
-  platforms: { "windows-x86_64": { signature: readFileSync(signature, "utf8").trim(), url } },
+  platforms: { "windows-x86_64": windows, "darwin-aarch64": mac, "darwin-x86_64": mac },
 }, null, 2));

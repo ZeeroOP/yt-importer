@@ -8,3 +8,4 @@ src-tauri/tools
 *.key
 .env
 .env.*
+.cache/

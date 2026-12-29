@@ -34,8 +34,7 @@ struct App {
     queue: Arc<Queue>,
     site: String,
     api: String,
-    /// Where the API key is kept in the Windows Credential Manager.
-    keyring: String,
+    keys: system::KeyStore,
     connecting: Mutex<CancellationToken>,
 }
 
@@ -48,18 +47,11 @@ fn setting(name: &str, default: &str) -> String {
 
 impl App {
     fn key(&self) -> Option<String> {
-        keyring::Entry::new(&self.keyring, "api-key").ok()?.get_password().ok()
+        self.keys.get()
     }
 
     fn store_key(&self, key: Option<&str>) -> Result<(), String> {
-        let entry = keyring::Entry::new(&self.keyring, "api-key").map_err(|e| e.to_string())?;
-        match key {
-            Some(key) => entry.set_password(key).map_err(|e| format!("Windows couldn't store the sign-in: {e}")),
-            None => {
-                let _ = entry.delete_credential();
-                Ok(())
-            }
-        }
+        self.keys.set(key)
     }
 
     /// Checks a key with the server and starts using it.
@@ -102,7 +94,7 @@ fn start(app: AppHandle, state: Shared, updates: State<Arc<Updates>>) -> Start {
 async fn connect(app: AppHandle, state: Shared<'_>) -> Result<bool, String> {
     let token = CancellationToken::new();
     std::mem::replace(&mut *state.connecting.lock().unwrap(), token.clone()).cancel();
-    let device = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "My computer".into());
+    let device = system::computer_name();
     let request = connect::Request::new(&state.site, &device).await?;
     open_url(&app, &request.url)?;
     let key = tokio::select! {
@@ -294,7 +286,7 @@ pub fn run() {
             let queue = Queue::load(&dir, ytdlp, move |notice| on_notice(&handle, notice));
             let shared = Arc::new(App {
                 queue: queue.clone(),
-                keyring: if site == SITE { "AlwaysOn Importer".into() } else { format!("AlwaysOn Importer ({site})") },
+                keys: system::KeyStore::new(&dir, (site != SITE).then_some(site.as_str())),
                 site,
                 api: setting("ALWAYSON_API", API),
                 connecting: Default::default(),
@@ -370,6 +362,13 @@ pub fn run() {
                 let _ = window.emit("close-requested", ());
             }
         })
-        .run(tauri::generate_context!())
-        .expect("the app could not be started");
+        .build(tauri::generate_context!())
+        .expect("the app could not be started")
+        .run(|_app, _event| {
+            // A click on the Dock icon while the window is hidden.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show(_app);
+            }
+        });
 }

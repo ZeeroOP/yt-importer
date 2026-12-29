@@ -1,0 +1,68 @@
+# Temporary: first run of the Mac version. Publishes nothing.
+name: Mac try-out
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/mac-try.yml, tests/try-update-mac.mjs]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - uses: actions/cache@v6
+        with:
+          path: .cache/ffmpeg-mac
+          key: ffmpeg-mac-${{ hashFiles('scripts/build-ffmpeg-mac.sh') }}
+      - run: npm ci
+      - run: |
+          npm run tools 2>&1 | tee tools.log || { echo "::error title=tools::$(tail -c 1500 tools.log | tr '\n' ' ')"; exit 1; }
+          echo "::notice title=tools::$(du -sh src-tauri/tools/* | tr '\n' ' ')"
+        shell: bash
+      # Only this Mac's own chip, to be quick.
+      - name: Build two versions
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir try
+          B="src-tauri/target/release/bundle/macos/AlwaysOn Importer.app"
+          for v in 0.0.1 0.0.2; do
+            echo "{\"version\":\"$v\",\"plugins\":{\"updater\":{\"endpoints\":[\"http://127.0.0.1:9378/latest.json\"],\"dangerousInsecureTransportProtocol\":true}}}" > v.json
+            npx tauri build --bundles app --config v.json 2>&1 | tee build.log || { echo "::error title=build::$(grep -E -A8 '^error' build.log | head -c 3000 | tr '\n' ' ')$(tail -c 800 build.log | tr '\n' ' ')"; exit 1; }
+            cp -R "$B" "try/$v.app"; cp "$B.tar.gz" "try/$v.tar.gz"; cp "$B.tar.gz.sig" "try/$v.tar.gz.sig"
+          done
+      - name: Update
+        if: success() || failure()
+        run: node tests/try-update-mac.mjs
+      - name: Tampered update
+        if: success() || failure()
+        run: node tests/try-update-mac.mjs tampered
+      - name: Window and downloaded-file mark
+        if: success() || failure()
+        shell: bash
+        run: |
+          spctl --status || true
+          A="/Applications/AlwaysOn Importer.app"
+          open "$A"; sleep 8; screencapture -x try/shot-connect.png || true
+          pkill -f "AlwaysOn Importer.app/Contents/MacOS" || true
+          xattr -r -w com.apple.quarantine "0081;00000000;Safari;" "$A"
+          R1=$("$A/Contents/Resources/tools/qjs" --version 2>&1 | head -c 200) || R1="$R1 (failed)"
+          R2=$(spctl -a -vv "$A" 2>&1 | head -c 300) || true
+          echo "::notice title=quarantine::gatekeeper: $(spctl --status 2>&1) | qjs: $R1 | app: $(echo $R2)"
+      - name: Keep the pictures
+        if: always()
+        shell: bash
+        run: |
+          mkdir pics; cp try/shot-*.png pics/ || exit 0
+          cd pics; git init -q; git checkout -q -b mac-pictures; git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "ci: pictures"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-pictures

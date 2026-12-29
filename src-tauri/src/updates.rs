@@ -116,13 +116,15 @@ impl Updates {
         }
     }
 
-    /// Runs the installer, which closes the app and starts it again.
-    pub async fn install(&self, _app: &AppHandle) -> Result<(), String> {
+    /// Installs the update and starts the app again. Only returns if it failed.
+    pub async fn install(&self, app: &AppHandle) -> Result<(), String> {
         let Some((update, bytes)) = self.ready.lock().unwrap().take() else {
             return Err("There is no update to install.".into());
         };
         let _ = std::fs::write(&self.tried, &update.version);
-        update.install(bytes).map_err(|e| format!("The update couldn't be installed: {e}"))
+        // On Windows the installer closes the app here and starts it again.
+        update.install(bytes).map_err(|e| format!("The update couldn't be installed: {e}"))?;
+        app.restart()
     }
 
     fn tried_recently(&self, version: &str) -> bool {
