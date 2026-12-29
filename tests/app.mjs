@@ -70,6 +70,10 @@ try {
   step("start");
   await shot("1-connect");
 
+  await page.getByRole("button", { name: "Connect to AlwaysOn" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Connect to AlwaysOn" }).waitFor();
+
   // The website's own code answers, if the frontend repo is next to this one.
   const site = join(root, "../frontend/src/lib/connectApp.ts");
   if (existsSync(site)) {
@@ -129,6 +133,32 @@ try {
   check(finished[0], (v, a) => assert.ok(v && a, "video and audio"));
   step("small video imported");
 
+  rmSync(links, { force: true });
+  await page.getByRole("button", { name: "Open my library" }).click();
+  for (let i = 0; i < 20 && !existsSync(links); i++) await page.waitForTimeout(200);
+  assert.equal(readFileSync(links, "utf8"), "http://test.invalid/dashboard");
+
+  // The X: on a finished video, and on one that is downloading.
+  const alive = async () => {
+    await page.waitForTimeout(2500); // cleaning up starts after a second
+    assert.equal(child.exitCode, null, "the app is still running");
+  };
+  await page.getByRole("button", { name: "Remove from list" }).click();
+  await page.getByText("What do you want to import?").waitFor();
+  await alive();
+  await paste("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
+  await page.getByRole("button", { name: "Import 1 video" }).click();
+  await page.getByText(/Downloading \d+%/).waitFor({ timeout: 90_000 });
+  const work = join(dir, "data/work/aqz-KE-bpKQ");
+  assert.ok(existsSync(work));
+  await page.getByRole("button", { name: "Cancel this video" }).click();
+  await page.getByText("What do you want to import?").waitFor();
+  await alive();
+  for (let i = 0; i < 20 && existsSync(work); i++) await page.waitForTimeout(500);
+  assert.ok(!existsSync(work), "the unfinished file is deleted");
+  assert.equal(finished.length, 1);
+  step("removed and cancelled");
+
   if (process.argv.includes("--quick")) throw "quick";
 
   // A real 1080p60 video. The app dies during the upload and carries on.
@@ -160,7 +190,7 @@ try {
   await page.getByText("No connection").waitFor();
   await shot("8-offline");
   server.offline = false;
-  await page.getByText("All done, 2 videos imported").waitFor({ timeout: 120_000 });
+  await page.getByText("All done, 1 video imported").waitFor({ timeout: 120_000 });
   assert.equal(finished.length, 2);
   check(finished[1], (v) => {
     assert.deepEqual([v.width, v.height, v.codec_name, v.r_frame_rate], [1920, 1080, "h264", "60/1"]);
@@ -180,6 +210,9 @@ try {
   await page.getByText("All done").waitFor({ timeout: 90_000 });
   assert.equal(finished.length, 3);
   step("storage full handled");
+  await page.getByRole("button", { name: "Clear finished" }).click();
+  await page.getByText("What do you want to import?").waitFor();
+  await alive();
 
   await page.getByRole("button", { name: "tester" }).click();
   await shot("10-account");

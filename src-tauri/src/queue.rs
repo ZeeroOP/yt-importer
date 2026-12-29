@@ -122,6 +122,9 @@ pub struct Queue {
     wake: Notify,
     tell: Box<dyn Fn(Notice) + Send + Sync>,
     awake: Awake,
+    /// Buttons call from the window's thread, where `tokio::spawn` would end
+    /// the whole app.
+    runtime: tokio::runtime::Handle,
     /// Imported and failed since the queue was last empty.
     tally: Mutex<(usize, usize)>,
 }
@@ -148,6 +151,7 @@ impl Queue {
             wake: Notify::new(),
             tell: Box::new(tell),
             awake: Awake::new(),
+            runtime: tokio::runtime::Handle::current(),
             tally: Mutex::new((0, 0)),
         });
         queue.clean_work_dir();
@@ -289,7 +293,7 @@ impl Queue {
         });
         let Some((item, api)) = removed else { return };
         let queue = self.clone();
-        tokio::spawn(async move {
+        self.runtime.spawn(async move {
             // The upload has just been told to stop.
             tokio::time::sleep(Duration::from_secs(1)).await;
             if let (Status::Uploading | Status::Ready, Some(api)) = (item.status, api) {
