@@ -8,7 +8,11 @@ permissions:
   contents: write
 jobs:
   mac:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -46,6 +50,13 @@ jobs:
       - name: Tampered update
         if: success() || failure()
         run: node tests/try-update-mac.mjs tampered
+      - name: Import window
+        if: success() || failure()
+        shell: bash
+        run: |
+          grep -v 'forEach(both)' tests/mac.mjs > tests/mac-one-chip.mjs
+          SHOT="$PWD/try/shot-import.png" node tests/mac-one-chip.mjs "$PWD/try/0.0.2.app" 2>&1 | tee t.log || true
+          tail -1 t.log | grep -q PASS || { echo "::error title=import::$(tail -c 1500 t.log | tr '\n' ' ')"; exit 1; }
       - name: Window and downloaded-file mark
         if: success() || failure()
         shell: bash
@@ -63,6 +74,6 @@ jobs:
         shell: bash
         run: |
           mkdir pics; cp try/shot-*.png pics/ || exit 0
-          cd pics; git init -q; git checkout -q -b mac-pictures; git add .
+          cd pics; git init -q; git checkout -q -b mac-pictures-${{ matrix.os }}; git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "ci: pictures"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-pictures
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-pictures-${{ matrix.os }}

@@ -63,7 +63,9 @@ try {
     if (second.label || second.error || second.status === "done") break;
     await new Promise((r) => setTimeout(r, 1000));
   }
-  console.log("YouTube:", second.status, second.label, second.error?.message ?? "");
+  const answer = `YouTube: ${second.status} ${second.label} ${second.error?.message ?? ""}`;
+  // Notices can be read on GitHub without opening the log.
+  console.log(process.env.GITHUB_ACTIONS ? `::notice title=Mac app::${answer}` : answer);
   if (process.env.SHOT) execFileSync("screencapture", ["-x", process.env.SHOT]);
   assert.ok(second.label || second.error || second.status === "waiting", "yt-dlp answered");
   assert.equal(child.exitCode, null, "still running");
