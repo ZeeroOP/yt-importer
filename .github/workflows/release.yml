@@ -1,4 +1,4 @@
-# Every push to main is tested and built for Windows and Mac. If it contains a
+# Every push to main is tested and built for Windows, Mac and Linux. If it contains a
 # feat, fix, perf or dependency update it becomes a release, and installed
 # apps update themselves to it.
 name: Release
@@ -42,7 +42,7 @@ jobs:
       matrix:
         # Intel Macs: GitHub often has no Apple one free, and gives up after a
         # while. They build the same app, for both chips.
-        os: [windows-latest, macos-15-intel]
+        os: [windows-latest, macos-15-intel, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -67,11 +67,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - if: runner.os == 'macOS'
+      - if: runner.os != 'Windows'
         uses: actions/cache@v6
         with:
-          path: .cache/ffmpeg-mac
-          key: ffmpeg-mac-${{ hashFiles('scripts/build-ffmpeg-mac.sh') }}
+          path: .cache
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
       - run: npm ci
       - run: npm run tools
       - run: echo "{\"version\":\"$VERSION\"}" > version.json && mkdir out
@@ -100,7 +102,18 @@ jobs:
           hdiutil attach -nobrowse -mountpoint /tmp/dmg out/AlwaysOn-Importer-Mac.dmg
           cp -R "/tmp/dmg/AlwaysOn Importer.app" /Applications/
           hdiutil detach /tmp/dmg
-          node tests/mac.mjs "/Applications/AlwaysOn Importer.app"
+          node tests/built.mjs "/Applications/AlwaysOn Importer.app"
+
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        env:
+          NO_STRIP: "true" # stripping breaks yt-dlp
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          npx tauri build --config version.json
+          bundle="src-tauri/target/release/bundle/appimage/AlwaysOn Importer_${VERSION}_amd64.AppImage"
+          cp "$bundle" out/AlwaysOn-Importer-Linux.AppImage
+          cp "$bundle.sig" out/AlwaysOn-Importer-Linux.AppImage.sig
 
       - uses: actions/upload-artifact@v7
         with:
@@ -108,8 +121,36 @@ jobs:
           path: out
           retention-days: 7
 
+  # The same file has to start everywhere, with what a normal desktop has.
+  linux:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "ubuntu:26.04", "debian:12", "fedora:latest", "archlinux:latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ matrix.image }}
+      options: --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh tests/linux-desktop.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: Linux
+          path: out
+      - env:
+          NAME: ${{ matrix.image }}
+        run: |
+          chmod +x out/*.AppImage
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1100x800x24" node tests/built.mjs out/AlwaysOn-Importer-Linux.AppImage
+
   publish:
-    needs: [test, version, build]
+    needs: [test, version, build, linux]
     if: needs.version.outputs.version
     runs-on: ubuntu-latest
     permissions:

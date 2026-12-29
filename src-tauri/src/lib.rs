@@ -13,8 +13,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+#[cfg(not(target_os = "linux"))]
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
+};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
@@ -203,6 +206,10 @@ fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
     if let Ok(file) = std::env::var("ALWAYSON_LINK_FILE") {
         return std::fs::write(file, url).map_err(|e| e.to_string());
     }
+    #[cfg(target_os = "linux")]
+    if process::command("xdg-open").as_std_mut().arg(url).current_dir("/").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().is_ok() {
+        return Ok(());
+    }
     app.opener().open_url(url, None::<&str>).map_err(|e| format!("Your browser couldn't be opened: {e}"))
 }
 
@@ -214,7 +221,8 @@ async fn install_update(app: AppHandle, updates: State<'_, Arc<Updates>>) -> Res
 #[tauri::command]
 fn hide(app: AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.hide();
+        // Many Linux desktops show no tray icons, so nothing would be left to click.
+        let _ = if cfg!(target_os = "linux") { window.minimize() } else { window.hide() };
     }
     if let Some(tray) = app.tray_by_id("tray") {
         let _ = tray.set_visible(true);
@@ -273,6 +281,13 @@ fn tools_dir(app: &tauri::App) -> PathBuf {
 }
 
 pub fn run() {
+    // The faster way to draw leaves the window empty with some graphics
+    // drivers. This app has nothing that needs it.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // No other thread is running yet.
+        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
+    }
     tauri::Builder::default()
         // First: a second start only shows the window that is already open.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
@@ -313,24 +328,27 @@ pub fn run() {
             app.manage(updates.clone());
 
             // Shown only while the window is hidden.
-            let menu = Menu::with_items(
-                app,
-                &[&MenuItem::with_id(app, "open", "Open", true, None::<&str>)?, &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?],
-            )?;
-            let mut tray = TrayIconBuilder::with_id("tray")
-                .tooltip("AlwaysOn Importer")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| if event.id() == "quit" { app.exit(0) } else { show(app) })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
-                        show(tray.app_handle());
-                    }
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
+            #[cfg(not(target_os = "linux"))]
+            {
+                let menu = Menu::with_items(
+                    app,
+                    &[&MenuItem::with_id(app, "open", "Open", true, None::<&str>)?, &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?],
+                )?;
+                let mut tray = TrayIconBuilder::with_id("tray")
+                    .tooltip("AlwaysOn Importer")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| if event.id() == "quit" { app.exit(0) } else { show(app) })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
+                            show(tray.app_handle());
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon() {
+                    tray = tray.icon(icon.clone());
+                }
+                tray.build(app)?.set_visible(false)?;
             }
-            tray.build(app)?.set_visible(false)?;
 
             let app = app.handle().clone();
             tauri::async_runtime::spawn(async move {

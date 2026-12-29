@@ -16,5 +16,9 @@
       "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-darwin-x86_64",
       "sha256": "e1238931b00aa6957cd47d87708d01004c316be42e35bc973e54b519f75ea0a1"
     }
+  },
+  "quickjs-linux": {
+    "url": "https://github.com/quickjs-ng/quickjs/releases/download/v0.19.0/qjs-linux-x86_64",
+    "sha256": "a3ccc5e977de30b9441a9100fa07479f2e307330d9df6cd62dec0ea7e14393cb"
   }
 }

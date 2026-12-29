@@ -15,8 +15,23 @@ use crate::process;
 const RELEASES: &str = "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases";
 /// What the yt-dlp download is called, and the program in it. The Mac one runs
 /// on both Apple and Intel chips.
-const ASSET: &str = if cfg!(windows) { "yt-dlp_win.zip" } else { "yt-dlp_macos.zip" };
-const EXE: &str = if cfg!(windows) { "yt-dlp.exe" } else { "yt-dlp_macos" };
+const ASSET: &str = if cfg!(windows) {
+    "yt-dlp_win.zip"
+} else if cfg!(target_os = "macos") {
+    "yt-dlp_macos.zip"
+} else {
+    "yt-dlp_linux.zip"
+};
+const EXE: &str = if cfg!(windows) {
+    "yt-dlp.exe"
+} else if cfg!(target_os = "macos") {
+    "yt-dlp_macos"
+} else {
+    "yt-dlp_linux"
+};
+/// The Linux app ships yt-dlp packed: the program that makes the AppImage
+/// changes every Linux program it finds, and yt-dlp does not survive that.
+const ARCHIVE: &str = "yt-dlp.zip";
 
 pub struct Tools {
     bundled: PathBuf,
@@ -29,7 +44,13 @@ pub struct Tools {
 impl Tools {
     /// `bundled` comes with the app, `installed` is where updates go.
     pub fn new(bundled: PathBuf, installed: PathBuf) -> Self {
-        let current = newest(&bundled, &installed);
+        let mut current = newest(&bundled, &installed);
+        if !current.1.join(EXE).is_file() && bundled.join(ARCHIVE).is_file() {
+            match unpack_shipped(&bundled.join(ARCHIVE), &installed, &current.0) {
+                Ok(()) => current = newest(&bundled, &installed),
+                Err(e) => eprintln!("yt-dlp: {e}"),
+            }
+        }
         let tools = Self { bundled, installed, current: Mutex::new(current), updating: Default::default() };
         tools.clean_up();
         tools
@@ -102,12 +123,7 @@ impl Tools {
 
         let unpacked = staging.join("unpacked");
         let (from, to) = (zip.clone(), unpacked.clone());
-        tokio::task::spawn_blocking(move || -> Result<(), String> {
-            let file = std::fs::File::open(from).map_err(text)?;
-            zip::ZipArchive::new(file).map_err(text)?.extract(to).map_err(text)
-        })
-        .await
-        .map_err(text)??;
+        tokio::task::spawn_blocking(move || unpack(&from, &to)).await.map_err(text)??;
 
         // Never switch to a build that does not even start here.
         let reported = run_version(&unpacked.join(EXE)).await?;
@@ -134,6 +150,21 @@ impl Tools {
     }
 }
 
+fn unpack(zip: &Path, to: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(zip).map_err(text)?;
+    zip::ZipArchive::new(file).map_err(text)?.extract(to).map_err(text)
+}
+
+/// Takes a second, once. After that it is like an update that was installed.
+fn unpack_shipped(zip: &Path, installed: &Path, version: &str) -> Result<(), String> {
+    let staging = installed.join("new");
+    let _ = std::fs::remove_dir_all(&staging);
+    unpack(zip, &staging)?;
+    let home = installed.join(version);
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::rename(staging, home).map_err(text)
+}
+
 /// Virus scanners hold new files open for a moment.
 async fn rename(from: &Path, to: &Path) -> Result<(), String> {
     let mut last = String::new();
@@ -155,7 +186,7 @@ fn newest(bundled: &Path, installed: &Path) -> (String, PathBuf) {
         .flatten()
         .filter(|e| e.path().join(EXE).is_file())
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
-        .filter(|(v, _)| is_version(v) && *v > shipped)
+        .filter(|(v, _)| is_version(v) && *v >= shipped)
         .max()
         .unwrap_or((shipped, bundled.join("yt-dlp")))
 }
@@ -218,6 +249,30 @@ mod tests {
         assert_eq!(tools.ytdlp(), installed.join("2026.12.20.232701").join(EXE));
         let left: Vec<_> = std::fs::read_dir(&installed).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["2026.12.20.232701"]);
+    }
+
+    #[test]
+    fn unpacks_the_shipped_archive_once() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let (bundled, installed) = (dir.path().join("bundled"), dir.path().join("installed"));
+        std::fs::create_dir_all(&bundled).unwrap();
+        std::fs::write(bundled.join("yt-dlp.version"), "2026.12.10.232701\n").unwrap();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(bundled.join(ARCHIVE)).unwrap());
+        zip.start_file(EXE, zip::write::SimpleFileOptions::default().unix_permissions(0o755)).unwrap();
+        zip.write_all(b"program").unwrap();
+        zip.finish().unwrap();
+
+        let tools = Tools::new(bundled.clone(), installed.clone());
+        assert_eq!(tools.version(), "2026.12.10.232701");
+        assert_eq!(std::fs::read(tools.ytdlp()).unwrap(), b"program");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(tools.ytdlp()).unwrap().permissions().mode() & 0o111, 0o111);
+        }
+        std::fs::write(tools.ytdlp(), "same file").unwrap();
+        assert_eq!(std::fs::read(Tools::new(bundled, installed).ytdlp()).unwrap(), b"same file");
     }
 
     #[test]

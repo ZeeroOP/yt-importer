@@ -10,9 +10,10 @@ const update = (file) => ({
 });
 const windows = update("AlwaysOn-Importer-Setup.exe");
 const mac = update("AlwaysOn-Importer-Mac.app.tar.gz");
+const linux = update("AlwaysOn-Importer-Linux.AppImage");
 writeFileSync(join(dir, "latest.json"), JSON.stringify({
   version,
   notes: readFileSync(notes, "utf8"),
   pub_date: new Date().toISOString(),
-  platforms: { "windows-x86_64": windows, "darwin-aarch64": mac, "darwin-x86_64": mac },
+  platforms: { "windows-x86_64": windows, "darwin-aarch64": mac, "darwin-x86_64": mac, "linux-x86_64": linux },
 }, null, 2));

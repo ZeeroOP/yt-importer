@@ -14,7 +14,8 @@ jobs:
       matrix:
         # Intel Macs: GitHub often has no Apple one free, and gives up after a
         # while. They build the same app, for both chips.
-        os: [windows-latest, macos-15-intel]
+        # The oldest Linux: what is built there also runs on newer ones.
+        os: [windows-latest, macos-15-intel, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -29,6 +30,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
       - run: npm ci
       - run: npm run lint
       - run: npm test

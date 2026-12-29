@@ -1,6 +1,6 @@
 //! Child processes: no console window, and the whole process tree ends with
 //! its owner (yt-dlp starts ffmpeg and QuickJS itself). If the app crashes,
-//! Windows ends the tree through the job, and on a Mac yt-dlp ends itself
+//! Windows ends the tree through the job, and elsewhere yt-dlp ends itself
 //! because nobody reads its output anymore.
 
 use std::ffi::OsStr;
@@ -35,7 +35,45 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     #[cfg(unix)]
     cmd.process_group(0);
+    for (name, value) in own_environment() {
+        match value {
+            Some(value) => cmd.env(name, value),
+            None => cmd.env_remove(name),
+        };
+    }
     cmd
+}
+
+/// On Linux the app is an AppImage, which points many variables (libraries,
+/// themes, plugins) into itself. Other programs, above all the browser, can
+/// break when they inherit them. Returns what to change for them.
+pub fn own_environment() -> Vec<(String, Option<String>)> {
+    match std::env::var("APPDIR") {
+        Ok(dir) if cfg!(target_os = "linux") && dir.len() > 1 => without(&dir, std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))),
+        _ => Vec::new(),
+    }
+}
+
+/// Starts the app again once this one has ended. An AppImage that inherits
+/// the libraries of the old one does not start on newer systems.
+#[cfg(target_os = "linux")]
+pub fn start_again() -> std::io::Result<()> {
+    let app = std::env::var_os("APPIMAGE").ok_or(std::io::ErrorKind::NotFound)?;
+    let wait = r#"i=0; while kill -0 "$0" 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; exec "$1""#;
+    let mut cmd = command("sh");
+    cmd.arg("-c").arg(wait).arg(std::process::id().to_string()).arg(app).current_dir("/");
+    // Nobody reads the output anymore.
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.as_std_mut().spawn().map(drop)
+}
+
+fn without(appdir: &str, vars: impl Iterator<Item = (String, String)>) -> Vec<(String, Option<String>)> {
+    vars.filter(|(_, value)| value.contains(appdir))
+        .map(|(name, value)| {
+            let rest: Vec<&str> = value.split(':').filter(|part| !part.is_empty() && !part.contains(appdir)).collect();
+            (name, (!rest.is_empty()).then(|| rest.join(":")))
+        })
+        .collect()
 }
 
 /// Starts `cmd`. Dropping the result kills it and everything it started.
@@ -88,5 +126,22 @@ impl Job {
 impl Drop for Job {
     fn drop(&mut self) {
         unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn other_programs_get_a_normal_environment() {
+        let vars = [
+            ("PATH", "/tmp/.mount_x/usr/bin:/usr/bin:/bin"),
+            ("GTK_PATH", "/tmp/.mount_x/usr/lib/gtk-3.0"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/lib:"),
+            ("HOME", "/home/me"),
+        ];
+        let changes = without("/tmp/.mount_x", vars.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        assert_eq!(changes, [("PATH".into(), Some("/usr/bin:/bin".into())), ("GTK_PATH".into(), None), ("LD_LIBRARY_PATH".into(), None)]);
     }
 }

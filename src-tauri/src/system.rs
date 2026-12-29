@@ -40,7 +40,7 @@ impl Awake {
         // Windows ties the request to the thread that made it.
         std::thread::spawn(move || {
             #[cfg(unix)]
-            let mut caffeinate: Option<std::process::Child> = None;
+            let mut helper: Option<std::process::Child> = None;
             for on in rx {
                 #[cfg(windows)]
                 unsafe {
@@ -49,13 +49,12 @@ impl Awake {
                 }
                 #[cfg(unix)]
                 if !on {
-                    if let Some(mut child) = caffeinate.take() {
-                        let _ = child.kill();
+                    if let Some(mut child) = helper.take() {
+                        unsafe { libc::killpg(child.id() as i32, libc::SIGKILL) };
                         let _ = child.wait();
                     }
-                } else if caffeinate.is_none() {
-                    // Part of macOS. -w: ends with this app, even after a crash.
-                    caffeinate = std::process::Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn().ok();
+                } else if helper.is_none() {
+                    helper = stay_awake().spawn().ok();
                 }
             }
         });
@@ -67,26 +66,45 @@ impl Awake {
     }
 }
 
+/// Part of the system, and ends with this app, even after a crash.
+#[cfg(unix)]
+fn stay_awake() -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+    let me = std::process::id().to_string();
+    let mut cmd;
+    if cfg!(target_os = "macos") {
+        cmd = std::process::Command::new("/usr/bin/caffeinate");
+        cmd.args(["-i", "-w", &me]);
+    } else {
+        cmd = std::process::Command::new("systemd-inhibit");
+        cmd.args(["--what=idle:sleep", "--who=AlwaysOn Importer", "--why=Importing videos", "tail", "-f", "/dev/null", "--pid", &me]);
+    }
+    cmd.process_group(0).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd
+}
+
 /// Shown on the website when the app is connected.
 pub fn computer_name() -> String {
     #[cfg(windows)]
     let name = std::env::var("COMPUTERNAME").ok();
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
     let name = std::process::Command::new("/usr/sbin/scutil")
         .args(["--get", "ComputerName"])
         .output()
         .ok()
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|s| s.trim().to_string());
+    #[cfg(target_os = "linux")]
+    let name = std::fs::read_to_string("/proc/sys/kernel/hostname").ok().map(|s| s.trim().to_string());
     name.filter(|n| !n.is_empty()).unwrap_or_else(|| "My computer".into())
 }
 
 /// Where the API key is kept.
 ///
-/// Windows: the Credential Manager. Mac: a file only this user can read. The
-/// Keychain ties an entry to the signature of the app, and without a paid
-/// Apple certificate that changes with every update, so macOS would ask for
-/// the password after each one.
+/// Windows: the Credential Manager. Elsewhere: a file only this user can read.
+/// The Mac Keychain ties an entry to the signature of the app, and without a
+/// paid Apple certificate that changes with every update, so macOS would ask
+/// for the password after each one. Not every Linux system has a keyring.
 pub struct KeyStore {
     #[cfg(windows)]
     name: String,

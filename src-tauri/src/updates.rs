@@ -124,6 +124,11 @@ impl Updates {
         let _ = std::fs::write(&self.tried, &update.version);
         // On Windows the installer closes the app here and starts it again.
         update.install(bytes).map_err(|e| format!("The update couldn't be installed: {e}"))?;
+        #[cfg(target_os = "linux")]
+        if crate::process::start_again().is_ok() {
+            app.exit(0);
+            std::future::pending::<()>().await;
+        }
         app.restart()
     }
 
