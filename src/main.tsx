@@ -1,9 +1,10 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { ChevronDown, CircleHelp, Loader2 } from "lucide-react";
 import { type Found, type Progress, type Snapshot, type Start, type UpdateStatus, api, bytes, message, videos } from "./lib";
 import { Connect } from "./connect";
+import { Help, type Topic } from "./help";
 import { HoldNotice, List } from "./list";
 import { Picker } from "./picker";
 import { Bar, Button, Dialog, Notice } from "./ui";
@@ -19,6 +20,7 @@ function App() {
   // Kept while the list of videos is open, so Back leads to the same links.
   const [draft, setDraft] = useState("");
   const [closing, setClosing] = useState(false);
+  const [help, setHelp] = useState<Topic | null>(null);
 
   useEffect(() => {
     let asking = false;
@@ -70,7 +72,7 @@ function App() {
     <>
       {!state.signed_in ? <Connect /> : (
         <div className="flex h-full flex-col">
-          <Header info={info} state={state} />
+          <Header info={info} state={state} onHelp={() => setHelp("paste")} />
           {found ? (
             <Picker
               // A new search starts with a new selection.
@@ -89,12 +91,13 @@ function App() {
                 <Notice tone="info" action={<Button look="primary" onClick={() => void api.installUpdate()}>Restart now</Button>}>A new version is ready. Your imports continue after the restart.</Notice>
               )}
               {state.hold && <HoldNotice hold={state.hold} />}
-              <Paste text={draft} setText={setDraft} onFound={setFound} compact={state.items.length > 0} />
+              <Paste text={draft} setText={setDraft} onFound={setFound} onUnlisted={() => setHelp("unlisted")} compact={state.items.length > 0} />
               {state.items.length > 0 && <List state={state} progress={progress} />}
             </main>
           )}
         </div>
       )}
+      {help && <Help topic={help} onClose={() => setHelp(null)} />}
       {closing && (
         <Dialog title="Your videos are still importing" onClose={() => setClosing(false)}>
           <p className="mt-2 text-muted">You can close this window and let it finish in the background. If you quit, it continues the next time you open the app.</p>
@@ -108,7 +111,7 @@ function App() {
   );
 }
 
-function Paste({ text, setText, onFound, compact }: { text: string; setText: (text: string) => void; onFound: (found: Found) => void; compact: boolean }) {
+function Paste({ text, setText, onFound, onUnlisted, compact }: { text: string; setText: (text: string) => void; onFound: (found: Found) => void; onUnlisted: () => void; compact: boolean }) {
   const [count, setCount] = useState({ videos: 0, lists: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -193,11 +196,15 @@ function Paste({ text, setText, onFound, compact }: { text: string; setText: (te
           </>
         )}
       </div>
+      <p className="text-sm text-muted">
+        Unlisted videos? YouTube hides them on a channel, so put them in a playlist first.{" "}
+        <button type="button" className="text-primary underline" onClick={onUnlisted}>Show me how</button>
+      </p>
     </section>
   );
 }
 
-function Header({ info, state }: { info: Start; state: Snapshot }) {
+function Header({ info, state, onHelp }: { info: Start; state: Snapshot; onHelp: () => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const { account } = state;
@@ -219,6 +226,10 @@ function Header({ info, state }: { info: Start; state: Snapshot }) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-card px-6">
       <div className="flex items-center gap-2 font-semibold"><img src={logo} alt="" className="size-7" draggable={false} />AlwaysOn Importer</div>
+      <div className="flex items-center gap-1">
+      <button type="button" onClick={onHelp} className="flex h-9 items-center gap-2 rounded-lg px-3 text-sm hover:bg-raised">
+        <CircleHelp className="size-4 text-muted" />Help
+      </button>
       <div ref={box} className="relative">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-9 items-center gap-2 rounded-lg px-3 text-sm hover:bg-raised">
           {account?.username || "Account"}<ChevronDown className="size-4 text-muted" />
@@ -238,6 +249,7 @@ function Header({ info, state }: { info: Start; state: Snapshot }) {
             <p className="selectable text-xs text-muted">Version {info.app_version}, downloader {info.downloader_version || "missing"}</p>
           </div>
         )}
+      </div>
       </div>
     </header>
   );

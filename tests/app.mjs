@@ -116,6 +116,21 @@ try {
   await page.getByRole("button", { name: "Continue with 1 video" }).waitFor();
   await page.getByLabel("YouTube links").fill("");
 
+  await page.getByRole("button", { name: "Show me how" }).click();
+  await page.getByText("Put the others in a playlist").waitFor();
+  rmSync(links, { force: true });
+  await page.getByRole("button", { name: "Open YouTube Studio" }).click();
+  for (let i = 0; i < 20 && !existsSync(links); i++) await page.waitForTimeout(200);
+  assert.equal(readFileSync(links, "utf8"), "https://studio.youtube.com");
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Help" }).click();
+  await page.getByText("to choose from all its videos").waitFor();
+  assert.ok(!(await page.getByText("Put the others in a playlist").isVisible()), "one answer at a time");
+  await page.waitForTimeout(300);
+  await shot("2a-help");
+  await page.getByRole("button", { name: "Close" }).click();
+  step("help opens");
+
   // Video links collect in the box, a playlist or channel opens by itself.
   await ctrlV("https://youtu.be/jNQXAC9IVRw");
   await page.getByRole("button", { name: "Continue with 1 video" }).waitFor();
@@ -131,7 +146,7 @@ try {
   await ctrlV("https://www.youtube.com/@jawed");
   await page.getByText("aren’t shown on a channel").waitFor();
   await page.getByRole("button", { name: "How to import them" }).click();
-  await page.getByRole("heading", { name: "Import unlisted videos" }).waitFor();
+  await page.getByText("Put the others in a playlist").waitFor();
   await page.waitForTimeout(500);
   await shot("2c-unlisted");
   await page.getByRole("button", { name: "Close" }).click();

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { ArrowLeft, Search } from "lucide-react";
-import { type Account, type Found, type Quality, type Video, QUALITIES, api, bytes, time, videos } from "./lib";
-import { Button, Dialog, IconButton, Notice, Thumbnail } from "./ui";
+import { type Account, type Found, type Quality, type Video, QUALITIES, bytes, time, videos } from "./lib";
+import { Help } from "./help";
+import { Button, IconButton, Notice, Thumbnail } from "./ui";
 
 /** Choose which of the found videos to import. */
 export function Picker({ found, account, queued, onImport, onBack, onPlaylists, onPlans }: {
@@ -113,22 +114,7 @@ export function Picker({ found, account, queued, onImport, onBack, onPlaylists, 
         {!shown.length && words.length > 0 && <p className="py-8 text-center text-muted">No titles match &ldquo;{query}&rdquo;.</p>}
       </div>
 
-      {help && (
-        <Dialog title="Import unlisted videos" onClose={() => setHelp(false)}>
-          <p className="mt-2 text-muted">Put them in a playlist once, then paste its link here.</p>
-          <ol className="mt-4 list-decimal space-y-2 pl-5">
-            <li>Open YouTube Studio and go to <b>Content</b>.</li>
-            <li>Filter by <b>Visibility: Unlisted</b> and tick your videos.</li>
-            <li>Choose <b>Add to playlist</b> and create a new playlist. Set it to <b>Unlisted</b>.</li>
-            <li>Open the playlist on YouTube, copy its link and paste it in this app.</li>
-          </ol>
-          <p className="mt-4 text-sm text-muted">Private videos can&rsquo;t be imported. Set them to Unlisted first.</p>
-          <div className="mt-6 flex justify-end gap-2">
-            <Button look="ghost" onClick={() => setHelp(false)}>Close</Button>
-            <Button look="primary" autoFocus onClick={() => void api.openStudio()}>Open YouTube Studio</Button>
-          </div>
-        </Dialog>
-      )}
+      {help && <Help topic="unlisted" onClose={() => setHelp(false)} />}
 
       <footer className="space-y-3 border-t border-line bg-card px-6 py-4">
         {tooBig && (
