@@ -40,7 +40,9 @@ jobs:
     needs: version
     strategy:
       matrix:
-        os: [windows-latest, macos-latest]
+        # Intel Macs: GitHub often has no Apple one free, and gives up after a
+        # while. They build the same app, for both chips.
+        os: [windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
