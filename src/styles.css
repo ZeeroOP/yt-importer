@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/* Same colors as the website. */
+@theme {
+  --color-background: hsl(225 10% 10%);
+  --color-card: hsl(225 10% 13%);
+  --color-raised: hsl(225 10% 18%);
+  --color-hover: hsl(225 10% 22%);
+  --color-line: hsl(225 10% 22%);
+  --color-text: hsl(210 40% 98%);
+  --color-muted: hsl(215 20% 68%);
+  --color-primary: hsl(217 91% 60%);
+  --color-good: hsl(142 60% 55%);
+  --color-warn: hsl(38 92% 60%);
+  --color-bad: hsl(0 80% 68%);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body, #root { height: 100%; }
+  body { background: var(--color-background); color: var(--color-text); font-size: 15px; user-select: none; cursor: default; }
+  input, textarea, .selectable { user-select: text; }
+  button:not(:disabled), select, label { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+}
+
+/* Rows outside the window cost nothing, so thousands of videos stay smooth. */
+.row { content-visibility: auto; contain-intrinsic-size: auto 72px; }

@@ -1,0 +1,53 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "AlwaysOn Importer",
+  "version": "0.0.0",
+  "identifier": "gg.alwayson.importer",
+  "build": {
+    "beforeDevCommand": "npm run ui:dev",
+    "beforeBuildCommand": "npm run ui:build",
+    "devUrl": "http://localhost:5180",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "AlwaysOn Importer",
+        "width": 900,
+        "height": 720,
+        "minWidth": 560,
+        "minHeight": 520,
+        "center": true,
+        "theme": "Dark",
+        "backgroundColor": "#17181c",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Always On",
+    "copyright": "Always On",
+    "homepage": "https://alwayson.gg",
+    "shortDescription": "Import your YouTube videos to AlwaysOn",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": { "tools/": "tools/" },
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico" }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI0MzJBQjgxMjVBODE5OTEKUldTUkdhZ2xnYXN5SkppUnk2NjNvc1JOTzNMMnM1ekhSdjBVTnVOTGtpVWkvdVZUNkx6SGNOYTYK",
+      "endpoints": ["https://github.com/ZeeroOP/yt-importer/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

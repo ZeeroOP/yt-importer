@@ -1,0 +1,67 @@
+# AlwaysOn Importer
+
+A Windows app for AlwaysOn customers: paste a YouTube playlist, channel or links, and the videos appear in the AlwaysOn library.
+
+Videos are downloaded on the customer's computer because YouTube blocks downloads from servers, then uploaded through the resumable upload API.
+
+**Download link for customers** (always the newest version):
+`https://github.com/ZeeroOP/yt-importer/releases/latest/download/AlwaysOn-Importer-Setup.exe`
+
+## First-time setup of this repo
+
+1. Create the GitHub repo `ZeeroOP/yt-importer`. It must be **public**: installed apps read updates from its releases without a login. It contains no secrets.
+2. Under Settings, Secrets and variables, Actions, add the secret `TAURI_SIGNING_PRIVATE_KEY` with the content of `%USERPROFILE%\.tauri\alwayson-importer.key`.
+3. **Back that file up somewhere safe.** Installed apps only accept updates signed with it. If it is lost, every customer has to reinstall by hand.
+4. Push `main`. The first release is 1.0.0.
+
+## Releases
+
+Every push to `main` is tested, and released if it contains a change for customers:
+
+| Commit | Release |
+|---|---|
+| `feat: ...` | 1.2.3 to 1.3.0 |
+| `fix: ...`, `perf: ...`, `build(deps): ...` | 1.2.3 to 1.2.4 |
+| `feat!: ...` or a `BREAKING CHANGE:` line | 1.2.3 to 2.0.0 |
+| `docs:`, `chore:`, `ci:`, `refactor:`, `test:` | none |
+
+The commit texts become the release notes. The version is never committed, the files say 0.0.0.
+
+## How it stays up to date
+
+- **The app** looks for a release at every start and installs it before anything else. While it is open it checks every 4 hours and offers a restart.
+- **yt-dlp** comes with the app. The app installs new nightly builds (checked at start, every 3 hours, and whenever YouTube refuses a download for an unknown reason), verifies the checksum, and only switches once the new one starts. Videos that failed are then tried again.
+- **FFmpeg and QuickJS** are pinned in `scripts/tools.json` and change with app releases.
+
+## Development
+
+Needs Node 24+, Rust, and the Visual Studio C++ build tools.
+
+```
+npm install
+npm run tools        # downloads yt-dlp, FFmpeg and QuickJS
+npm run dev
+```
+
+Use another server with environment variables: `ALWAYSON_SITE=https://dev.alwayson.gg` and `ALWAYSON_API=https://dev-api.alwayson.gg`.
+
+| Check | Command |
+|---|---|
+| Rust | `cargo test` in `src-tauri` (add `-- --ignored` for the one that downloads yt-dlp) |
+| Version script | `npm test` |
+| Whole app, with real YouTube downloads | `npx tauri build --debug --no-bundle`, then `npm run test:app` |
+
+## Code
+
+| File | What it does |
+|---|---|
+| `src-tauri/src/links.rs` | Finds links in pasted text |
+| `src-tauri/src/ytdlp.rs` | Lookups, downloads, quality, error messages |
+| `src-tauri/src/queue.rs` | The import queue, saved in `queue.json` |
+| `src-tauri/src/api.rs` | AlwaysOn API and resumable upload |
+| `src-tauri/src/connect.rs` | One-click sign-in. The other half is `src/lib/connectApp.ts` in the frontend repo |
+| `src-tauri/src/tools.rs` | yt-dlp updates |
+| `src-tauri/src/updates.rs` | App updates |
+| `src/` | The window (React) |
+
+Customer data is in `%LOCALAPPDATA%\gg.alwayson.importer`. The API key is in the Windows Credential Manager.
