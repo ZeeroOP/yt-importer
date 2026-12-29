@@ -38,8 +38,13 @@ jobs:
       - run: npm run ui:build
       # Tauri's build script wants the folder to exist.
       - run: mkdir -p src-tauri/tools && echo x > src-tauri/tools/x
-      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: cargo clippy
         working-directory: src-tauri
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings 2>&1 | tee clippy.log || {
+            echo "::error title=cargo clippy::$(grep -A 4 '^error' clippy.log | head -c 3000 | tr '\n' ' ')"
+            exit 1
+          }
       # --include-ignored: also installs the newest yt-dlp like the app does.
       - name: cargo test
         working-directory: src-tauri

@@ -26,7 +26,10 @@ pub fn free_space(path: &Path) -> Option<u64> {
         let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
         let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
         let ok = unsafe { libc::statvfs(path.as_ptr(), &raw mut stat) };
-        (ok == 0).then(|| u64::from(stat.f_bavail) * stat.f_frsize)
+        // Macs use a smaller number type here, Linux does not.
+        #[allow(clippy::useless_conversion)]
+        let blocks = u64::from(stat.f_bavail);
+        (ok == 0).then(|| blocks * stat.f_frsize)
     }
 }
 
